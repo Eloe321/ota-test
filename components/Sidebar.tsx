@@ -20,6 +20,7 @@ const nav = [
       { label: "1. Prepare", href: "/booking/prepare" },
       { label: "2. Pricing", href: "/booking/pricing" },
       { label: "3. Create", href: "/booking/create" },
+      { label: "Reservation (Hold)", href: "/booking/reservation" },
       { label: "List Bookings", href: "/booking/list" },
     ],
   },
