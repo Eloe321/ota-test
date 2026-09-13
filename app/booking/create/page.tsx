@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { apiCall } from "@/lib/api-client";
-import { EndpointCard, Field, TextArea } from "@/components/EndpointCard";
+import { EndpointCard, Field, TextArea, TextInput } from "@/components/EndpointCard";
 
 // ── template builders ────────────────────────────────────────────────────────
 
@@ -20,12 +20,13 @@ const DRIVER_DETAILS = {
   email: "juan@example.com",
 };
 
-function passengerEntry(tripIds: string[]) {
+function passengerEntry(tripIds: string[], offeringId: number) {
   return {
     ...DRIVER_DETAILS,
     tripAssignments: tripIds.map((tripId) => ({
       tripId,
-      cabinId: 0,
+      // Canonical since the Accommodation Offering rename — `cabinId` is dropped.
+      accommodationOfferingId: offeringId,
       discountType: "Adult",
     })),
   };
@@ -63,18 +64,28 @@ function buildPayload(
   tripMode: TripMode,
   withPassengers: boolean,
   cargoMode: CargoMode,
+  routeIdRaw: string,
+  tripIdsRaw: string,
+  offeringIdRaw: string,
+  reservationToken: string,
 ) {
   const isRound = tripMode === "round-trip";
-  const tripIds = isRound ? [TRIP_1, TRIP_2] : [TRIP_1];
+  const typed = tripIdsRaw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const tripIds =
+    typed.length > 0 ? typed : isRound ? [TRIP_1, TRIP_2] : [TRIP_1];
+  const routeId = Number(routeIdRaw) || 0;
+  const offeringId = Number(offeringIdRaw) || 0;
 
-  const trips = isRound
-    ? [
-        { tripType: "departure", sequence: 1, tripId: TRIP_1 },
-        { tripType: "return", sequence: 2, tripId: TRIP_2 },
-      ]
-    : [{ tripType: "departure", sequence: 1, tripId: TRIP_1 }];
+  const trips = tripIds.map((tripId, i) => ({
+    tripType: i === 0 ? "departure" : "return",
+    sequence: i + 1,
+    tripId,
+  }));
 
-  const passengers = withPassengers ? [passengerEntry(tripIds)] : [];
+  const passengers = withPassengers ? [passengerEntry(tripIds, offeringId)] : [];
   const vehicles =
     cargoMode === "vehicle" || cargoMode === "both" ? [vehicleEntry(tripIds)] : [];
   const looseCargos =
@@ -82,9 +93,13 @@ function buildPayload(
 
   return {
     bookingType: isRound ? "RoundTrip" : "Single",
-    routeCode: isRound
-      ? "REPLACE-WITH-OUTBOUND-ROUTE-CODE"
-      : "REPLACE-WITH-ROUTE-CODE",
+    // Integer route id since the route-ID hard cutover. api-v2 validates it,
+    // then strips every route alias before proxying — CreateBookingDto has no
+    // route field and client-api rejects unknown properties.
+    routeId,
+    // Required for passenger bookings: confirms the hold taken by
+    // POST /bookings/reserve. Omit only for vehicle/cargo-only bookings.
+    ...(reservationToken.trim() ? { reservation_token: reservationToken.trim() } : {}),
     trips,
     passengers,
     vehicles,
@@ -135,13 +150,31 @@ export default function BookingCreatePage() {
   const [tripMode, setTripMode] = useState<TripMode>("one-way");
   const [withPassengers, setWithPassengers] = useState(true);
   const [cargoMode, setCargoMode] = useState<CargoMode>("none");
+  const [routeId, setRouteId] = useState("");
+  const [tripIdsRaw, setTripIdsRaw] = useState("");
+  const [offeringId, setOfferingId] = useState("");
+  const [reservationToken, setReservationToken] = useState("");
   const [body, setBody] = useState("");
   const [parseError, setParseError] = useState<string | null>(null);
 
   useEffect(() => {
-    setBody(JSON.stringify(buildPayload(tripMode, withPassengers, cargoMode), null, 2));
+    setBody(
+      JSON.stringify(
+        buildPayload(
+          tripMode,
+          withPassengers,
+          cargoMode,
+          routeId,
+          tripIdsRaw,
+          offeringId,
+          reservationToken,
+        ),
+        null,
+        2,
+      ),
+    );
     setParseError(null);
-  }, [tripMode, withPassengers, cargoMode]);
+  }, [tripMode, withPassengers, cargoMode, routeId, tripIdsRaw, offeringId, reservationToken]);
 
   return (
     <div className="space-y-4">
@@ -150,8 +183,10 @@ export default function BookingCreatePage() {
       <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800 space-y-1">
         <p>
           Replace all <code className="font-mono text-xs">REPLACE-WITH-*</code> placeholders. Get{" "}
-          <code className="font-mono text-xs">routeCode</code> from Routes, trip UUIDs from Trips
-          search, <code className="font-mono text-xs">cabinId</code> from Booking · Prepare, and{" "}
+          <code className="font-mono text-xs">routeId</code> from Routes, trip UUIDs from Trips
+          search, <code className="font-mono text-xs">accommodationOfferingId</code> from Booking ·
+          Prepare, a <code className="font-mono text-xs">reservation_token</code> from Booking ·
+          Reservation, and{" "}
           <code className="font-mono text-xs">cargoClassCode</code> from Reference · Vessel Rates →{" "}
           <code className="font-mono text-xs">cargo_rates[].cargo_class_code</code>.
         </p>
@@ -167,6 +202,21 @@ export default function BookingCreatePage() {
         <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">
           Template
         </div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Field label="routeId" hint="Integer route id from Routes → route_id">
+            <TextInput value={routeId} onChange={(e) => setRouteId(e.target.value)} placeholder="e.g. 1" />
+          </Field>
+          <Field label="tripIds" hint="Comma-separated trip UUIDs (departure first)">
+            <TextInput value={tripIdsRaw} onChange={(e) => setTripIdsRaw(e.target.value)} placeholder="uuid,uuid" />
+          </Field>
+          <Field label="accommodationOfferingId" hint="From Booking · Prepare">
+            <TextInput value={offeringId} onChange={(e) => setOfferingId(e.target.value)} placeholder="e.g. 1" />
+          </Field>
+          <Field label="reservation_token" hint="From Booking · Reservation — required for passengers">
+            <TextInput value={reservationToken} onChange={(e) => setReservationToken(e.target.value)} placeholder="hold token UUID" />
+          </Field>
+        </div>
+
         <Toggle
           label="Trip type"
           value={tripMode}

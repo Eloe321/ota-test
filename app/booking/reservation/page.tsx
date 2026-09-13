@@ -24,7 +24,8 @@ export default function BookingReservationPage() {
 
   // Reserve card inputs
   const [tripId, setTripId] = useState("");
-  const [cabinId, setCabinId] = useState("");
+  const [offeringId, setOfferingId] = useState("");
+  const [ttlSeconds, setTtlSeconds] = useState("");
   const [quantity, setQuantity] = useState("1");
 
   return (
@@ -33,12 +34,12 @@ export default function BookingReservationPage() {
 
       <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800 space-y-1">
         <p>
-          When a partner&apos;s customer selects a cabin, place a short-lived{" "}
+          When a partner&apos;s customer selects an accommodation, place a short-lived{" "}
           <strong>hold</strong> on the inventory so it isn&apos;t sold out from under them while
           they finish checkout. The lifecycle is:
         </p>
         <p>
-          <strong>1. Reserve</strong> a hold at cabin-select → get a{" "}
+          <strong>1. Reserve</strong> a hold at accommodation-select → get a{" "}
           <code className="font-mono text-xs">reservation_token</code> and an{" "}
           <code className="font-mono text-xs">expires_at</code>. <strong>2. Read</strong> the
           hold to inspect its <code className="font-mono text-xs">status</code> and{" "}
@@ -53,7 +54,7 @@ export default function BookingReservationPage() {
         method="POST"
         path="/ota/bookings/reserve"
         title="Reserve a hold"
-        description="Places a short-lived hold on the selected cabin(s) and returns a reservation_token + expires_at."
+        description="Batch: holds one or more (trip, Accommodation Offering) legs under a single reservation_token, and returns it with expires_at."
         form={
           <>
             <Field label="trip_id" hint="Trip UUID for the leg being held">
@@ -63,11 +64,14 @@ export default function BookingReservationPage() {
                 placeholder="b9f269e2-eeca-425e-b672-bf7de07a15b1"
               />
             </Field>
-            <Field label="cabin_id" hint="Numeric cabin id from Booking · Prepare">
+            <Field
+              label="accommodation_offering_id"
+              hint="Numeric Accommodation Offering id from Booking · Prepare"
+            >
               <TextInput
                 type="number"
-                value={cabinId}
-                onChange={(e) => setCabinId(e.target.value)}
+                value={offeringId}
+                onChange={(e) => setOfferingId(e.target.value)}
                 placeholder="1"
               />
             </Field>
@@ -85,22 +89,86 @@ export default function BookingReservationPage() {
           if (!tripId.trim()) {
             return { ok: false, status: 0, data: null, error: "trip_id is required" };
           }
-          const cabin = Number(cabinId);
-          if (!Number.isFinite(cabin) || cabin <= 0) {
-            return { ok: false, status: 0, data: null, error: "cabin_id must be a positive number" };
+          const offering = Number(offeringId);
+          if (!Number.isFinite(offering) || offering <= 0) {
+            return {
+              ok: false,
+              status: 0,
+              data: null,
+              error: "accommodation_offering_id must be a positive number",
+            };
           }
           const qty = Number(quantity);
           if (!Number.isFinite(qty) || qty <= 0) {
             return { ok: false, status: 0, data: null, error: "quantity must be a positive number" };
           }
           const body = {
-            items: [{ trip_id: tripId.trim(), cabin_id: cabin, quantity: qty }],
+            items: [
+              {
+                trip_id: tripId.trim(),
+                accommodation_offering_id: offering,
+                quantity: qty,
+              },
+            ],
           };
           const result = await apiCall({
             method: "POST",
             path: "/bookings/reserve",
             body,
             group: "reservation",
+          });
+          if (result.ok) {
+            const t = extractToken(result);
+            if (t) setToken(t);
+          }
+          return result;
+        }}
+      />
+
+      {/* 1b. Single-leg reserve ──────────────────────────────────────────── */}
+      <EndpointCard
+        method="POST"
+        path="/ota/bookings/prepare-reservation"
+        title="Reserve a hold (single leg)"
+        description="The one-leg form of the card above. api-v2 derives booking_source from the agency (ota vs ta) and forwards its own global_agency_id, so neither can be spoofed from this body."
+        form={
+          <Field label="ttl_seconds (optional)" hint="Hold lifetime; client-api defaults to 600">
+            <TextInput
+              type="number"
+              value={ttlSeconds}
+              onChange={(e) => setTtlSeconds(e.target.value)}
+              placeholder="600"
+            />
+          </Field>
+        }
+        onRun={async (): Promise<RunResult> => {
+          if (!tripId.trim()) {
+            return { ok: false, status: 0, data: null, error: "trip_id is required" };
+          }
+          const offering = Number(offeringId);
+          if (!Number.isFinite(offering) || offering <= 0) {
+            return {
+              ok: false,
+              status: 0,
+              data: null,
+              error: "accommodation_offering_id must be a positive number",
+            };
+          }
+          const qty = Number(quantity);
+          if (!Number.isFinite(qty) || qty <= 0) {
+            return { ok: false, status: 0, data: null, error: "quantity must be a positive number" };
+          }
+          const ttl = Number(ttlSeconds);
+          const result = await apiCall({
+            method: "POST",
+            path: "/bookings/prepare-reservation",
+            body: {
+              trip_id: tripId.trim(),
+              accommodation_offering_id: offering,
+              quantity: qty,
+              ...(Number.isFinite(ttl) && ttl > 0 ? { ttl_seconds: ttl } : {}),
+            },
+            group: "prepare-reservation-single",
           });
           if (result.ok) {
             const t = extractToken(result);

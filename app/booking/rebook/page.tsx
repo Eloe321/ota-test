@@ -19,6 +19,7 @@ function buildPayload(
   passengerIdsCsv: string,
   cargoIdsCsv: string,
   newTripId: string,
+  newOfferingId: string,
 ) {
   const passengerIds = passengerIdsCsv
     .split(",")
@@ -30,6 +31,7 @@ function buildPayload(
     .filter(Boolean);
 
   const tripId = newTripId.trim() || "REPLACE-WITH-NEW-TRIP-UUID";
+  const offeringId = Number(newOfferingId) || 0;
 
   // newBookingData must conform to clintApiTA's CreateBookingDto. mainApiTA
   // proxies this body verbatim into /bookings/:id/bulk-rebook-preview, and the
@@ -49,7 +51,9 @@ function buildPayload(
           tripAssignments: [
             {
               tripId,
-              cabinId: 0,
+              // Canonical since the Accommodation Offering rename; client-api
+              // validates with forbidNonWhitelisted, so `cabinId` is a hard 400.
+              accommodationOfferingId: offeringId,
               discountType: "Adult",
             },
           ],
@@ -68,19 +72,20 @@ export default function BookingRebookPage() {
   const [passengerIdsCsv, setPassengerIdsCsv] = useState("");
   const [cargoIdsCsv, setCargoIdsCsv] = useState("");
   const [newTripId, setNewTripId] = useState("");
+  const [newOfferingId, setNewOfferingId] = useState("");
   const [body, setBody] = useState("");
   const [parseError, setParseError] = useState<string | null>(null);
 
   useEffect(() => {
     setBody(
       JSON.stringify(
-        buildPayload(passengerIdsCsv, cargoIdsCsv, newTripId),
+        buildPayload(passengerIdsCsv, cargoIdsCsv, newTripId, newOfferingId),
         null,
         2,
       ),
     );
     setParseError(null);
-  }, [passengerIdsCsv, cargoIdsCsv, newTripId]);
+  }, [passengerIdsCsv, cargoIdsCsv, newTripId, newOfferingId]);
 
   const parseBody = () => {
     try {
@@ -113,7 +118,7 @@ export default function BookingRebookPage() {
           <strong>newBookingData is a full booking payload</strong> (same shape as{" "}
           <code className="font-mono text-xs">POST /ota/bookings</code>) — not a stub. Replace the{" "}
           <code className="font-mono text-xs">REPLACE-WITH-*</code> placeholders, set{" "}
-          <code className="font-mono text-xs">cabinId</code> from Booking · Prepare, and adjust
+          <code className="font-mono text-xs">accommodationOfferingId</code> from Booking · Prepare, and adjust
           passengers/vehicles/cargos to match the original booking.
         </p>
       </div>
@@ -154,6 +159,16 @@ export default function BookingRebookPage() {
             value={newTripId}
             onChange={(e) => setNewTripId(e.target.value)}
             placeholder="new-trip-uuid"
+          />
+        </Field>
+        <Field
+          label="new accommodationOfferingId"
+          hint="Accommodation Offering on the new trip — cabinId is rejected"
+        >
+          <TextInput
+            value={newOfferingId}
+            onChange={(e) => setNewOfferingId(e.target.value)}
+            placeholder="e.g. 1"
           />
         </Field>
         <Field label="Request body (JSON, used by both preview & confirm)">

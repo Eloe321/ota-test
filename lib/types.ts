@@ -41,7 +41,7 @@ export type WithdrawalRequestPayload = {
   amount: number;
 };
 
-// ── Booking changes (refund / rebook / change-cabin) ─────────────────────────
+// ── Booking changes (refund / rebook / change-accommodation) ────────────────
 // All POST endpoints under /ota/bookings/:bookingId/* accept loose payloads
 // (Record<string, unknown>) on the backend — these types reflect the fields
 // the service actually reads, not a strict schema.
@@ -64,15 +64,13 @@ export type RebookPayload = {
   delta_amount?: number;
 };
 
-export type ChangeCabinPayload = {
-  // Pricing-shape keys (proxied to /bookings/pricing):
-  routeCode?: string;
-  tripIds?: string[];
-  passengers?: unknown[];
-  cargos?: unknown[];
-  // TA-domain hints (consumed by mainApiTA, not proxied to pricing):
+// api-v2 reads exactly these four keys (parseAccommodationChangeIdentifiers).
+// It prices the change from the passenger's upgrade-downgrade-options, so there
+// is no pricing-shaped payload to send — extra keys are ignored.
+export type ChangeAccommodationPayload = {
+  trip_id: string;
   booking_trip_passenger_id: string;
-  new_cabin_id: number;
-  new_seat_id?: number;
-  old_total: number;
+  new_accommodation_offering_id: number;
+  /** UUID when present — a numeric seat id is rejected. */
+  new_seat_id?: string;
 };

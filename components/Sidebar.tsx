@@ -29,7 +29,7 @@ const nav = [
     items: [
       { label: "Refund Request", href: "/booking/refund" },
       { label: "Rebook (date)", href: "/booking/rebook" },
-      { label: "Change Cabin", href: "/booking/change-cabin" },
+      { label: "Change Accommodation", href: "/booking/change-accommodation" },
       { label: "Booking Requests", href: "/booking/requests" },
     ],
   },

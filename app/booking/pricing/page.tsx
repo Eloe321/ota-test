@@ -2,21 +2,22 @@
 
 import { useEffect, useState } from "react";
 import { apiCall } from "@/lib/api-client";
-import { EndpointCard, Field, TextArea } from "@/components/EndpointCard";
+import { EndpointCard, Field, TextArea, TextInput } from "@/components/EndpointCard";
 
 // ── template builders ────────────────────────────────────────────────────────
 
 const TRIP_1 = "REPLACE-WITH-TRIP-UUID";
 const TRIP_2 = "REPLACE-WITH-RETURN-TRIP-UUID";
 
-function passengerEntry(tripIds: string[]) {
+function passengerEntry(tripIds: string[], offeringId: number) {
   return {
     index: 0,
     passengerType: "Adult",
     tripAssignments: tripIds.map((tripId) => ({
       tripId,
-      cabinId: null,
-      accommodationCode: "REPLACE-WITH-CABIN-CODE",
+      // Canonical since the Accommodation Offering rename. `cabinId` and
+      // `accommodationCode` are no longer projected and are silently dropped.
+      accommodationOfferingId: offeringId,
       discountType: "Adult",
     })),
   };
@@ -52,14 +53,26 @@ function buildPayload(
   tripMode: TripMode,
   withPassengers: boolean,
   cargoMode: CargoMode,
+  routeIdRaw: string,
+  tripIdsRaw: string,
+  offeringIdRaw: string,
 ) {
-  const tripIds = tripMode === "round-trip" ? [TRIP_1, TRIP_2] : [TRIP_1];
-  const routeCode =
-    tripMode === "round-trip"
-      ? "REPLACE-WITH-OUTBOUND-ROUTE-CODE"
-      : "REPLACE-WITH-ROUTE-CODE";
+  const typed = tripIdsRaw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const tripIds =
+    typed.length > 0
+      ? typed
+      : tripMode === "round-trip"
+        ? [TRIP_1, TRIP_2]
+        : [TRIP_1];
 
-  const passengers = withPassengers ? [passengerEntry(tripIds)] : [];
+  // Integer route id since the route-ID hard cutover — routeCode is rejected.
+  const routeId = Number(routeIdRaw) || 0;
+  const offeringId = Number(offeringIdRaw) || 0;
+
+  const passengers = withPassengers ? [passengerEntry(tripIds, offeringId)] : [];
 
   const cargos: object[] = [];
   if (cargoMode === "vehicle" || cargoMode === "both") {
@@ -69,7 +82,7 @@ function buildPayload(
     cargos.push(looseCargoEntry(tripIds, cargos.length));
   }
 
-  return { routeCode, tripIds, passengers, cargos };
+  return { routeId, tripIds, passengers, cargos };
 }
 
 // ── toggle button ────────────────────────────────────────────────────────────
@@ -113,13 +126,22 @@ export default function BookingPricingPage() {
   const [tripMode, setTripMode] = useState<TripMode>("one-way");
   const [withPassengers, setWithPassengers] = useState(true);
   const [cargoMode, setCargoMode] = useState<CargoMode>("none");
+  const [routeId, setRouteId] = useState("");
+  const [tripIdsRaw, setTripIdsRaw] = useState("");
+  const [offeringId, setOfferingId] = useState("");
   const [body, setBody] = useState("");
   const [parseError, setParseError] = useState<string | null>(null);
 
   useEffect(() => {
-    setBody(JSON.stringify(buildPayload(tripMode, withPassengers, cargoMode), null, 2));
+    setBody(
+      JSON.stringify(
+        buildPayload(tripMode, withPassengers, cargoMode, routeId, tripIdsRaw, offeringId),
+        null,
+        2,
+      ),
+    );
     setParseError(null);
-  }, [tripMode, withPassengers, cargoMode]);
+  }, [tripMode, withPassengers, cargoMode, routeId, tripIdsRaw, offeringId]);
 
   return (
     <div className="space-y-4">
@@ -127,15 +149,20 @@ export default function BookingPricingPage() {
 
       <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800 space-y-1">
         <p>
-          Uses <code className="font-mono text-xs">routeCode</code> +{" "}
+          Uses <code className="font-mono text-xs">routeId</code> +{" "}
           <code className="font-mono text-xs">tripIds[]</code> + lightweight objects. Nothing is
           persisted — preview only.
         </p>
         <p>
-          Get <code className="font-mono text-xs">routeCode</code> from Routes, trip UUIDs from Trips
-          search, <code className="font-mono text-xs">accommodationCode</code> / cabinId from Booking ·
-          Prepare, and <code className="font-mono text-xs">cargoClassCode</code> from Reference · Vessel
-          Rates → <code className="font-mono text-xs">cargo_rates[].cargo_class_code</code>.
+          Get <code className="font-mono text-xs">routeId</code> from Routes (the{" "}
+          <code className="font-mono text-xs">route_id</code> field), trip UUIDs from Trips search,{" "}
+          <code className="font-mono text-xs">accommodationOfferingId</code> from Booking · Prepare,
+          and <code className="font-mono text-xs">cargoClassCode</code> from Reference · Vessel Rates
+          → <code className="font-mono text-xs">cargo_rates[].cargo_class_code</code>.
+        </p>
+        <p className="text-xs">
+          The route-ID cutover removed <code className="font-mono text-xs">routeCode</code>; sending
+          it now returns <em>&quot;routeId is required for TA/OTA pricing and booking&quot;</em>.
         </p>
       </div>
 
@@ -144,6 +171,30 @@ export default function BookingPricingPage() {
         <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">
           Template
         </div>
+        <div className="grid gap-2 sm:grid-cols-3">
+          <Field label="routeId" hint="Integer route id from Routes → route_id">
+            <TextInput
+              value={routeId}
+              onChange={(e) => setRouteId(e.target.value)}
+              placeholder="e.g. 1"
+            />
+          </Field>
+          <Field label="tripIds" hint="Comma-separated trip UUIDs">
+            <TextInput
+              value={tripIdsRaw}
+              onChange={(e) => setTripIdsRaw(e.target.value)}
+              placeholder="uuid,uuid"
+            />
+          </Field>
+          <Field label="accommodationOfferingId" hint="From Booking · Prepare">
+            <TextInput
+              value={offeringId}
+              onChange={(e) => setOfferingId(e.target.value)}
+              placeholder="e.g. 1"
+            />
+          </Field>
+        </div>
+
         <Toggle
           label="Trip type"
           value={tripMode}

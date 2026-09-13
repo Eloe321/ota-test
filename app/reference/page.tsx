@@ -20,7 +20,7 @@ export default function ReferencePage() {
         method="GET"
         path="/ota/reference/vessel-rates"
         title="All vessels + rates (agency-wide)"
-        description="Every ship reachable through the agency's assigned routes, with its cabins and per-route passenger/cargo/charge rates from the live snapshot."
+        description="Every ship reachable through the agency's assigned routes, with its Accommodation Offerings and per-route passenger/cargo/charge rates from the live snapshot."
         onRun={async () =>
           await apiCall({
             method: "GET",
@@ -32,9 +32,9 @@ export default function ReferencePage() {
 
       <EndpointCard
         method="GET"
-        path="/ota/reference/ships/:shipId/cabins"
-        title="One ship's cabins + rates"
-        description="Cabins on a specific ship, with rates for every assigned route that has upcoming trips using this ship. 403 if no such trip exists."
+        path="/ota/reference/ships/:shipId/accommodation-offerings"
+        title="One ship's Accommodation Offerings + rates"
+        description="Accommodation Offerings on a specific ship, with rates for every assigned route that has upcoming trips using this ship. 403 if no such trip exists."
         form={
           <Field label="shipId" hint="Numeric ship ID (from vessel-rates response)">
             <TextInput
@@ -51,10 +51,38 @@ export default function ReferencePage() {
           }
           return await apiCall({
             method: "GET",
-            path: `/reference/ships/${id}/cabins`,
-            group: "reference-ship-cabins",
+            path: `/reference/ships/${id}/accommodation-offerings`,
+            group: "reference-ship-accommodation-offerings",
           });
         }}
+      />
+
+      <EndpointCard
+        method="GET"
+        path="/ota/reference/vehicle-types"
+        title="Priced vehicle types (per route)"
+        description="Vehicle types priced on this agency's assigned routes — one entry per route. Use the returned vehicleTypeId when adding a vehicle to a booking."
+        onRun={async () =>
+          await apiCall({
+            method: "GET",
+            path: "/reference/vehicle-types",
+            group: "reference-vehicle-types",
+          })
+        }
+      />
+
+      <EndpointCard
+        method="GET"
+        path="/ota/reference/cargo-classes"
+        title="Priced loose cargo classes (per route)"
+        description="Loose cargo classes priced on this agency's assigned routes — one entry per route. Use the returned cargo_class_code as cargoClassCode on pricing and create."
+        onRun={async () =>
+          await apiCall({
+            method: "GET",
+            path: "/reference/cargo-classes",
+            group: "reference-cargo-classes",
+          })
+        }
       />
     </div>
   );
