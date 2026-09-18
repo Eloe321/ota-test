@@ -23,22 +23,23 @@ function passengerEntry(tripIds: string[], offeringId: number) {
   };
 }
 
-function vehicleEntry(tripIds: string[]) {
+function vehicleEntry(tripIds: string[], vehicleTypeId: number, cargoClassCode: string) {
   return {
     index: 0,
     cargoType: "rolling",
-    cargoClassCode: "REPLACE-WITH-CARGO-CLASS-CODE",
-    vehicleTypeId: null,
+    cargoClassCode,
+    vehicleTypeId,
     tripAssignments: tripIds.map((tripId) => ({ tripId })),
   };
 }
 
-function looseCargoEntry(tripIds: string[], index: number) {
+function looseCargoEntry(tripIds: string[], index: number, cargoClassCode: string) {
   return {
     index,
     cargoType: "loose",
-    cargoClassCode: "REPLACE-WITH-CARGO-CLASS-CODE",
-    weight: 100,
+    cargoClassCode,
+    weightValue: 100,
+    weightUnit: "KG",
     quantity: 1,
     volume: null,
     declaredValue: null,
@@ -53,9 +54,11 @@ function buildPayload(
   tripMode: TripMode,
   withPassengers: boolean,
   cargoMode: CargoMode,
-  routeIdRaw: string,
+  routeCodeRaw: string,
   tripIdsRaw: string,
   offeringIdRaw: string,
+  vehicleTypeIdRaw: string,
+  cargoClassCodeRaw: string,
 ) {
   const typed = tripIdsRaw
     .split(",")
@@ -68,21 +71,32 @@ function buildPayload(
         ? [TRIP_1, TRIP_2]
         : [TRIP_1];
 
-  // Integer route id since the route-ID hard cutover — routeCode is rejected.
-  const routeId = Number(routeIdRaw) || 0;
+  const routeCodes = routeCodeRaw
+    .split(",")
+    .map((code) => code.trim().toUpperCase())
+    .filter(Boolean);
+  const routeCode = routeCodes[0] ?? "";
   const offeringId = Number(offeringIdRaw) || 0;
+  const vehicleTypeId = Number(vehicleTypeIdRaw) || 0;
+  const cargoClassCode = cargoClassCodeRaw.trim();
 
   const passengers = withPassengers ? [passengerEntry(tripIds, offeringId)] : [];
 
   const cargos: object[] = [];
   if (cargoMode === "vehicle" || cargoMode === "both") {
-    cargos.push(vehicleEntry(tripIds));
+    cargos.push(vehicleEntry(tripIds, vehicleTypeId, cargoClassCode));
   }
   if (cargoMode === "loose" || cargoMode === "both") {
-    cargos.push(looseCargoEntry(tripIds, cargos.length));
+    cargos.push(looseCargoEntry(tripIds, cargos.length, cargoClassCode));
   }
 
-  return { routeId, tripIds, passengers, cargos };
+  return {
+    routeCode,
+    ...(routeCodes.length > 1 ? { routeCodes } : {}),
+    tripIds,
+    passengers,
+    cargos,
+  };
 }
 
 // ── toggle button ────────────────────────────────────────────────────────────
@@ -126,22 +140,42 @@ export default function BookingPricingPage() {
   const [tripMode, setTripMode] = useState<TripMode>("one-way");
   const [withPassengers, setWithPassengers] = useState(true);
   const [cargoMode, setCargoMode] = useState<CargoMode>("none");
-  const [routeId, setRouteId] = useState("");
+  const [routeCode, setRouteCode] = useState("");
   const [tripIdsRaw, setTripIdsRaw] = useState("");
   const [offeringId, setOfferingId] = useState("");
+  const [vehicleTypeId, setVehicleTypeId] = useState("");
+  const [cargoClassCode, setCargoClassCode] = useState("");
   const [body, setBody] = useState("");
   const [parseError, setParseError] = useState<string | null>(null);
 
   useEffect(() => {
     setBody(
       JSON.stringify(
-        buildPayload(tripMode, withPassengers, cargoMode, routeId, tripIdsRaw, offeringId),
+        buildPayload(
+          tripMode,
+          withPassengers,
+          cargoMode,
+          routeCode,
+          tripIdsRaw,
+          offeringId,
+          vehicleTypeId,
+          cargoClassCode,
+        ),
         null,
         2,
       ),
     );
     setParseError(null);
-  }, [tripMode, withPassengers, cargoMode, routeId, tripIdsRaw, offeringId]);
+  }, [
+    tripMode,
+    withPassengers,
+    cargoMode,
+    routeCode,
+    tripIdsRaw,
+    offeringId,
+    vehicleTypeId,
+    cargoClassCode,
+  ]);
 
   return (
     <div className="space-y-4">
@@ -149,20 +183,18 @@ export default function BookingPricingPage() {
 
       <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800 space-y-1">
         <p>
-          Uses <code className="font-mono text-xs">routeId</code> +{" "}
+          Uses <code className="font-mono text-xs">routeCode</code> +{" "}
           <code className="font-mono text-xs">tripIds[]</code> + lightweight objects. Nothing is
           persisted — preview only.
         </p>
         <p>
-          Get <code className="font-mono text-xs">routeId</code> from Routes (the{" "}
-          <code className="font-mono text-xs">route_id</code> field), trip UUIDs from Trips search,{" "}
+          Get <code className="font-mono text-xs">routeCode</code> from Routes, trip UUIDs from Trips search,{" "}
           <code className="font-mono text-xs">accommodationOfferingId</code> from Booking · Prepare,
           and <code className="font-mono text-xs">cargoClassCode</code> from Reference · Vessel Rates
           → <code className="font-mono text-xs">cargo_rates[].cargo_class_code</code>.
         </p>
         <p className="text-xs">
-          The route-ID cutover removed <code className="font-mono text-xs">routeCode</code>; sending
-          it now returns <em>&quot;routeId is required for TA/OTA pricing and booking&quot;</em>.
+          The API validates that every selected trip belongs to this route code.
         </p>
       </div>
 
@@ -172,11 +204,11 @@ export default function BookingPricingPage() {
           Template
         </div>
         <div className="grid gap-2 sm:grid-cols-3">
-          <Field label="routeId" hint="Integer route id from Routes → route_id">
+          <Field label="routeCode" hint="Route code from Routes">
             <TextInput
-              value={routeId}
-              onChange={(e) => setRouteId(e.target.value)}
-              placeholder="e.g. 1"
+              value={routeCode}
+              onChange={(e) => setRouteCode(e.target.value)}
+              placeholder="e.g. CON-DAN"
             />
           </Field>
           <Field label="tripIds" hint="Comma-separated trip UUIDs">
@@ -191,6 +223,20 @@ export default function BookingPricingPage() {
               value={offeringId}
               onChange={(e) => setOfferingId(e.target.value)}
               placeholder="e.g. 1"
+            />
+          </Field>
+          <Field label="vehicleTypeId" hint="From Reference · Vehicle Types">
+            <TextInput
+              value={vehicleTypeId}
+              onChange={(e) => setVehicleTypeId(e.target.value)}
+              placeholder="e.g. 2"
+            />
+          </Field>
+          <Field label="cargoClassCode" hint="From Reference · Cargo Classes">
+            <TextInput
+              value={cargoClassCode}
+              onChange={(e) => setCargoClassCode(e.target.value)}
+              placeholder="e.g. LOOSE_100"
             />
           </Field>
         </div>

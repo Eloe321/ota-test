@@ -32,24 +32,25 @@ function passengerEntry(tripIds: string[], offeringId: number) {
   };
 }
 
-function vehicleEntry(tripIds: string[]) {
+function vehicleEntry(tripIds: string[], vehicleTypeId: number, cargoClassCode: string) {
   return {
     plateNumber: "ABC 1234",
-    vehicleTypeId: null,
-    cargoClassCode: "REPLACE-WITH-CARGO-CLASS-CODE",
+    make: "QA Fixture",
+    modelName: "Trisikad",
+    vehicleTypeId,
+    cargoClassCode,
     cargoClassFallbackCode: null,
-    ...DRIVER_DETAILS,
-    gender: "male",
     tripAssignments: tripIds.map((tripId) => ({ tripId })),
   };
 }
 
-function looseCargoEntry(tripIds: string[]) {
+function looseCargoEntry(tripIds: string[], cargoClassCode: string) {
   return {
-    cargoClassCode: "REPLACE-WITH-CARGO-CLASS-CODE",
+    cargoClassCode,
     cargoClassFallbackCode: null,
     description: "General freight",
-    weight: 100,
+    weightValue: 100,
+    weightUnit: "KG",
     quantity: 1,
     volume: null,
     declaredValue: null,
@@ -64,9 +65,11 @@ function buildPayload(
   tripMode: TripMode,
   withPassengers: boolean,
   cargoMode: CargoMode,
-  routeIdRaw: string,
+  routeCodeRaw: string,
   tripIdsRaw: string,
   offeringIdRaw: string,
+  vehicleTypeIdRaw: string,
+  cargoClassCodeRaw: string,
   reservationToken: string,
 ) {
   const isRound = tripMode === "round-trip";
@@ -76,8 +79,14 @@ function buildPayload(
     .filter(Boolean);
   const tripIds =
     typed.length > 0 ? typed : isRound ? [TRIP_1, TRIP_2] : [TRIP_1];
-  const routeId = Number(routeIdRaw) || 0;
+  const routeCodes = routeCodeRaw
+    .split(",")
+    .map((code) => code.trim().toUpperCase())
+    .filter(Boolean);
+  const routeCode = routeCodes[0] ?? "";
   const offeringId = Number(offeringIdRaw) || 0;
+  const vehicleTypeId = Number(vehicleTypeIdRaw) || 0;
+  const cargoClassCode = cargoClassCodeRaw.trim();
 
   const trips = tripIds.map((tripId, i) => ({
     tripType: i === 0 ? "departure" : "return",
@@ -87,16 +96,18 @@ function buildPayload(
 
   const passengers = withPassengers ? [passengerEntry(tripIds, offeringId)] : [];
   const vehicles =
-    cargoMode === "vehicle" || cargoMode === "both" ? [vehicleEntry(tripIds)] : [];
+    cargoMode === "vehicle" || cargoMode === "both"
+      ? [vehicleEntry(tripIds, vehicleTypeId, cargoClassCode)]
+      : [];
   const looseCargos =
-    cargoMode === "loose" || cargoMode === "both" ? [looseCargoEntry(tripIds)] : [];
+    cargoMode === "loose" || cargoMode === "both"
+      ? [looseCargoEntry(tripIds, cargoClassCode)]
+      : [];
 
   return {
-    bookingType: isRound ? "RoundTrip" : "Single",
-    // Integer route id since the route-ID hard cutover. api-v2 validates it,
-    // then strips every route alias before proxying — CreateBookingDto has no
-    // route field and client-api rejects unknown properties.
-    routeId,
+    bookingType: isRound ? "Round Trip" : "Single",
+    routeCode,
+    ...(routeCodes.length > 1 ? { routeCodes } : {}),
     // Required for passenger bookings: confirms the hold taken by
     // POST /bookings/reserve. Omit only for vehicle/cargo-only bookings.
     ...(reservationToken.trim() ? { reservation_token: reservationToken.trim() } : {}),
@@ -150,9 +161,11 @@ export default function BookingCreatePage() {
   const [tripMode, setTripMode] = useState<TripMode>("one-way");
   const [withPassengers, setWithPassengers] = useState(true);
   const [cargoMode, setCargoMode] = useState<CargoMode>("none");
-  const [routeId, setRouteId] = useState("");
+  const [routeCode, setRouteCode] = useState("");
   const [tripIdsRaw, setTripIdsRaw] = useState("");
   const [offeringId, setOfferingId] = useState("");
+  const [vehicleTypeId, setVehicleTypeId] = useState("");
+  const [cargoClassCode, setCargoClassCode] = useState("");
   const [reservationToken, setReservationToken] = useState("");
   const [body, setBody] = useState("");
   const [parseError, setParseError] = useState<string | null>(null);
@@ -164,9 +177,11 @@ export default function BookingCreatePage() {
           tripMode,
           withPassengers,
           cargoMode,
-          routeId,
+          routeCode,
           tripIdsRaw,
           offeringId,
+          vehicleTypeId,
+          cargoClassCode,
           reservationToken,
         ),
         null,
@@ -174,7 +189,17 @@ export default function BookingCreatePage() {
       ),
     );
     setParseError(null);
-  }, [tripMode, withPassengers, cargoMode, routeId, tripIdsRaw, offeringId, reservationToken]);
+  }, [
+    tripMode,
+    withPassengers,
+    cargoMode,
+    routeCode,
+    tripIdsRaw,
+    offeringId,
+    vehicleTypeId,
+    cargoClassCode,
+    reservationToken,
+  ]);
 
   return (
     <div className="space-y-4">
@@ -183,7 +208,7 @@ export default function BookingCreatePage() {
       <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800 space-y-1">
         <p>
           Replace all <code className="font-mono text-xs">REPLACE-WITH-*</code> placeholders. Get{" "}
-          <code className="font-mono text-xs">routeId</code> from Routes, trip UUIDs from Trips
+          <code className="font-mono text-xs">routeCode</code> from Routes, trip UUIDs from Trips
           search, <code className="font-mono text-xs">accommodationOfferingId</code> from Booking ·
           Prepare, a <code className="font-mono text-xs">reservation_token</code> from Booking ·
           Reservation, and{" "}
@@ -203,14 +228,20 @@ export default function BookingCreatePage() {
           Template
         </div>
         <div className="grid gap-2 sm:grid-cols-2">
-          <Field label="routeId" hint="Integer route id from Routes → route_id">
-            <TextInput value={routeId} onChange={(e) => setRouteId(e.target.value)} placeholder="e.g. 1" />
+          <Field label="routeCode" hint="Route code from Routes">
+            <TextInput value={routeCode} onChange={(e) => setRouteCode(e.target.value)} placeholder="e.g. CON-DAN" />
           </Field>
           <Field label="tripIds" hint="Comma-separated trip UUIDs (departure first)">
             <TextInput value={tripIdsRaw} onChange={(e) => setTripIdsRaw(e.target.value)} placeholder="uuid,uuid" />
           </Field>
           <Field label="accommodationOfferingId" hint="From Booking · Prepare">
             <TextInput value={offeringId} onChange={(e) => setOfferingId(e.target.value)} placeholder="e.g. 1" />
+          </Field>
+          <Field label="vehicleTypeId" hint="From Reference · Vehicle Types">
+            <TextInput value={vehicleTypeId} onChange={(e) => setVehicleTypeId(e.target.value)} placeholder="e.g. 2" />
+          </Field>
+          <Field label="cargoClassCode" hint="From Reference · Cargo Classes">
+            <TextInput value={cargoClassCode} onChange={(e) => setCargoClassCode(e.target.value)} placeholder="e.g. LOOSE_100" />
           </Field>
           <Field label="reservation_token" hint="From Booking · Reservation — required for passengers">
             <TextInput value={reservationToken} onChange={(e) => setReservationToken(e.target.value)} placeholder="hold token UUID" />

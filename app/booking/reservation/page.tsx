@@ -23,7 +23,7 @@ export default function BookingReservationPage() {
   const [token, setToken] = useState("");
 
   // Reserve card inputs
-  const [tripId, setTripId] = useState("");
+  const [tripIdsRaw, setTripIdsRaw] = useState("");
   const [offeringId, setOfferingId] = useState("");
   const [ttlSeconds, setTtlSeconds] = useState("");
   const [quantity, setQuantity] = useState("1");
@@ -57,10 +57,10 @@ export default function BookingReservationPage() {
         description="Batch: holds one or more (trip, Accommodation Offering) legs under a single reservation_token, and returns it with expires_at."
         form={
           <>
-            <Field label="trip_id" hint="Trip UUID for the leg being held">
+            <Field label="trip_ids" hint="Comma-separated trip UUIDs; all legs share this offering">
               <TextInput
-                value={tripId}
-                onChange={(e) => setTripId(e.target.value)}
+                value={tripIdsRaw}
+                onChange={(e) => setTripIdsRaw(e.target.value)}
                 placeholder="b9f269e2-eeca-425e-b672-bf7de07a15b1"
               />
             </Field>
@@ -86,8 +86,9 @@ export default function BookingReservationPage() {
           </>
         }
         onRun={async (): Promise<RunResult> => {
-          if (!tripId.trim()) {
-            return { ok: false, status: 0, data: null, error: "trip_id is required" };
+          const tripIds = tripIdsRaw.split(",").map((id) => id.trim()).filter(Boolean);
+          if (tripIds.length === 0) {
+            return { ok: false, status: 0, data: null, error: "at least one trip_id is required" };
           }
           const offering = Number(offeringId);
           if (!Number.isFinite(offering) || offering <= 0) {
@@ -103,13 +104,11 @@ export default function BookingReservationPage() {
             return { ok: false, status: 0, data: null, error: "quantity must be a positive number" };
           }
           const body = {
-            items: [
-              {
-                trip_id: tripId.trim(),
+            items: tripIds.map((tripId) => ({
+                trip_id: tripId,
                 accommodation_offering_id: offering,
                 quantity: qty,
-              },
-            ],
+              })),
           };
           const result = await apiCall({
             method: "POST",
@@ -142,7 +141,8 @@ export default function BookingReservationPage() {
           </Field>
         }
         onRun={async (): Promise<RunResult> => {
-          if (!tripId.trim()) {
+          const tripId = tripIdsRaw.split(",").map((id) => id.trim()).find(Boolean);
+          if (!tripId) {
             return { ok: false, status: 0, data: null, error: "trip_id is required" };
           }
           const offering = Number(offeringId);
@@ -163,7 +163,7 @@ export default function BookingReservationPage() {
             method: "POST",
             path: "/bookings/prepare-reservation",
             body: {
-              trip_id: tripId.trim(),
+              trip_id: tripId,
               accommodation_offering_id: offering,
               quantity: qty,
               ...(Number.isFinite(ttl) && ttl > 0 ? { ttl_seconds: ttl } : {}),
